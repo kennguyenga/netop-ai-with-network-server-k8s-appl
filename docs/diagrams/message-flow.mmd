@@ -1,0 +1,87 @@
+sequenceDiagram
+    autonumber
+    actor U as User
+    participant UI as Dashboard
+    participant API as FastAPI
+    participant SIM as Active simulator
+    participant DB as SQLite
+    participant ORCH as Orchestrator
+    participant RULE as RuleDetector
+    participant IF as IsolationForest
+    participant AGENT as LLM agent
+    participant TOOL as AgentContext tools
+    participant RAG as Incident store
+    participant BAND as Bandit
+    participant ACT as Actuators
+
+    U->>UI: Inject slow_query on inventory-db
+    UI->>API: POST /api/inject
+    API->>SIM: register injection
+    Note over SIM: Every 2s tick:<br/>emit 45+24+12 samples<br/>apply transforms<br/>propagate cascade
+
+    loop Every tick
+        SIM->>DB: insert link/server/pod samples
+        SIM->>SIM: _propagate_downstream<br/>(payment-service gets cascade)
+    end
+
+    Note over ORCH: Every 5 ticks (10s)
+    ORCH->>DB: query 60s window
+    ORCH->>RULE: detect_pods(by_pod)
+    RULE-->>ORCH: 3 detections
+    ORCH->>IF: detect_pods(by_pod)
+    IF-->>ORCH: 0 (rules already fired)
+    ORCH->>ORCH: dedupe + cooldown
+
+    loop For each new detection
+        ORCH->>AGENT: diagnose(detection, summary)
+        AGENT->>RAG: topk("slow_query")
+        RAG-->>AGENT: INC-1745, INC-1789
+
+        alt label is upstream_timeout_cascade
+            AGENT->>TOOL: get_pod_state(pod_id)
+            AGENT->>TOOL: get_service_deps(deployment)
+            AGENT->>TOOL: get_deployment_state(callee)
+            Note right of AGENT: Identifies inventory-db<br/>as root cause
+        end
+
+        AGENT-->>ORCH: diagnosis<br/>(root_cause, evidence,<br/>actions, RAG refs)
+
+        ORCH->>BAND: rank_actions(label, severity, actions)
+        BAND-->>ORCH: re-ranked (or unchanged if cold)
+
+        loop For each action
+            ORCH->>ACT: approve_and_execute(spec)
+            alt requires_approval=False
+                ACT->>ACT: execute (MOCK log)
+                ACT-->>ORCH: ActionResult(executed)
+                ORCH->>BAND: record_pull
+            else requires_approval=True
+                ACT-->>ORCH: ActionResult(pending_approval)
+            end
+        end
+
+        ORCH->>DB: create_incident(...)
+    end
+
+    UI->>API: GET /api/incidents (poll every 2.5s)
+    API->>DB: SELECT * FROM incidents
+    API-->>UI: incidents JSON
+    UI->>U: Render 3 incident cards<br/>(slow_query + 2× cascade)<br/>with cross-layer evidence
+
+    U->>UI: Click yellow approve button (if any)
+    UI->>API: POST /api/incidents/{id}/approve
+    API->>ACT: execute pending
+    ACT-->>API: ActionResult(executed)
+    API->>BAND: record_pull
+
+    Note over U: User clicks "Clear All"
+    U->>UI: Clear injection
+    UI->>API: POST /api/clear
+    API->>SIM: drop injection
+
+    Note over SIM: Next ticks: telemetry returns to normal
+
+    ORCH->>DB: detect samples back to normal
+    ORCH->>DB: update_incident(resolved_at=now)
+    ORCH->>BAND: record_outcome(success=True, ttr=Xs)
+    BAND->>BAND: persist data/bandit.json

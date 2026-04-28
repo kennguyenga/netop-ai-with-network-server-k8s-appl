@@ -1,0 +1,61 @@
+flowchart TB
+    UI[Web Dashboard<br/>Infra tab + Apps tab<br/>5-level drill-down]
+    API[REST API<br/>FastAPI · 17 endpoints]
+
+    subgraph SIM_BLOCK[Active Simulator]
+        SIM[Sim thread<br/>2s tick]
+        IQ[Injection queue]
+        RFE[Request-flow engine<br/>cross-layer cascade]
+    end
+
+    DB[(SQLite<br/>4 tables<br/>links · servers · pods · incidents)]
+
+    subgraph DET[Detection]
+        RULE[Rule detector<br/>31 patterns]
+        ML[Random forest<br/>network classifier]
+        IF[IsolationForest<br/>per-service]
+    end
+
+    DEDUPE[Dedupe + cooldown]
+
+    subgraph AG[Reasoning]
+        AGENT[LLM agent<br/>9 tools · 31 fallback branches]
+        RAG[(RAG store<br/>TF-IDF · 25 incidents)]
+    end
+
+    BANDIT[Action bandit<br/>UCB context · adaptive ranking]
+
+    subgraph ACT[Action]
+        ACTUATOR[13 actuators<br/>tiered approval]
+        GATE{Auto<br/>or<br/>approval?}
+    end
+
+    EXEC[Execute<br/>MOCK log line]
+    PENDING[Pending queue]
+
+    ORCH[Orchestrator<br/>10s tick · resolution · bandit credit]
+
+    UI --> API
+    API --> SIM
+    API --> DB
+    SIM --> DB
+    IQ --> SIM
+    SIM --> RFE
+    DB --> DET
+    DET --> DEDUPE
+    DEDUPE --> AGENT
+    RAG -.retrieves.-> AGENT
+    AGENT -.tool calls.-> DB
+    AGENT --> BANDIT
+    BANDIT --> ACTUATOR
+    ACTUATOR --> GATE
+    GATE -->|requires_approval=False| EXEC
+    GATE -->|requires_approval=True| PENDING
+    PENDING -.UI approve.-> EXEC
+    EXEC -.outcome.-> BANDIT
+    ORCH -.drives.-> DEDUPE
+    ORCH -.drives.-> AGENT
+    ORCH -.resolves.-> DB
+
+    classDef hl fill:#312e81,stroke:#a78bfa,color:#e0e7ff
+    class AGENT,RFE,BANDIT hl

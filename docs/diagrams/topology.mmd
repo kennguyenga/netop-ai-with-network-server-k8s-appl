@@ -1,0 +1,77 @@
+flowchart TB
+    T1[transit-att]
+    T2[transit-tata]
+
+    subgraph DC1[dc-east]
+        direction TB
+        E1A[edge1]
+        E1B[edge2]
+        S1A[spine1]
+        S1B[spine2]
+        L1A[leaf1]
+        L1B[leaf2]
+        L1C[leaf3]
+        L1D[leaf4]
+        SR1[srv01-ibm]
+        SR2[srv02-hpe]
+        P1[api-gateway pod]
+        P2[order-service pod]
+        P3[inventory-db pod]
+        E1A --- S1A
+        E1A --- S1B
+        E1B --- S1A
+        E1B --- S1B
+        S1A --- L1A
+        S1A --- L1B
+        S1A --- L1C
+        S1A --- L1D
+        S1B --- L1A
+        S1B --- L1B
+        S1B --- L1C
+        S1B --- L1D
+        L1A --- SR1
+        L1A --- SR2
+        SR1 -.hosts.-> P1
+        SR1 -.hosts.-> P3
+        SR2 -.hosts.-> P2
+    end
+
+    subgraph DC2[dc-west]
+        E2A[edge1]
+        E2B[edge2]
+        S2[8 fabric links]
+        SRV2[8 servers]
+        POD2[5 pods]
+        E2A --- S2
+        E2B --- S2
+        S2 --- SRV2
+        SRV2 -.hosts.-> POD2
+    end
+
+    subgraph DC3[dc-eu]
+        E3A[edge1]
+        E3B[edge2]
+        S3[8 fabric links]
+        SRV3[8 servers]
+        POD3[4 pods]
+        E3A --- S3
+        E3B --- S3
+        S3 --- SRV3
+        SRV3 -.hosts.-> POD3
+    end
+
+    T1 --- E1A
+    T1 --- E2A
+    T1 --- E3A
+    T2 --- E1B
+    T2 --- E2B
+    T2 --- E3B
+
+    DC1 <-.WAN.-> DC2
+    DC2 <-.WAN.-> DC3
+    DC3 <-.WAN.-> DC1
+
+    classDef pod fill:#312e81,stroke:#a78bfa,color:#e0e7ff
+    classDef srv fill:#1e293b,stroke:#94a3b8,color:#f1f5f9
+    class P1,P2,P3,POD2,POD3 pod
+    class SR1,SR2,SRV2,SRV3 srv
